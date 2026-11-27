@@ -17,6 +17,8 @@ import type {
   PlannedExpenseKind,
   PlanKind,
   ProviderConnection,
+  RecurringCadence,
+  RecurringPayment,
   ConnectionProvider,
   ConnectionStatus,
   RecurrenceRule,
@@ -314,6 +316,34 @@ export function transactionToDoc(transaction: Transaction): DocumentData {
     splits: transaction.splits && transaction.splits.length >= 2 ? transaction.splits.map((s) => ({ ...s })) : [],
     createdAt: isoToTimestamp(transaction.createdAt),
     updatedAt: isoToTimestamp(transaction.updatedAt),
+  };
+}
+
+export function mapRecurringPayment(snap: FirestoreSnapLike): RecurringPayment {
+  const data = snap.data();
+  return {
+    id: snap.id,
+    merchant: asString(data['merchant']),
+    categoryId: asString(data['categoryId']),
+    amountCents: asNumber(data['amountCents']),
+    cadence: asString(data['cadence'], 'monthly') as RecurringCadence,
+    monthlyCents: asNumber(data['monthlyCents']),
+    nextDueOn: asString(data['nextDueOn']),
+    createdAt: timestampToIso(data['createdAt']),
+    updatedAt: timestampToIso(data['updatedAt']),
+  };
+}
+
+export function recurringPaymentToDoc(payment: RecurringPayment): DocumentData {
+  return {
+    merchant: payment.merchant,
+    categoryId: payment.categoryId,
+    amountCents: payment.amountCents,
+    cadence: payment.cadence,
+    monthlyCents: payment.monthlyCents,
+    nextDueOn: payment.nextDueOn,
+    createdAt: isoToTimestamp(payment.createdAt),
+    updatedAt: isoToTimestamp(payment.updatedAt),
   };
 }
 

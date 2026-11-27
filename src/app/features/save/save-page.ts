@@ -6,8 +6,7 @@ import { RecurringMark } from './recurring-mark';
 import { yearlyBillsTotal } from '../../core/util/recurring.util';
 
 /**
- * Bills tab (routed at /save). Recurring spending is surfaced for review; Budgee never claims a
- * payment is unnecessary or that it can be cancelled.
+ * Bills tab (routed at /save). Users maintain the recurring payments they want to track.
  */
 @Component({
   selector: 'app-save-page',
@@ -36,16 +35,19 @@ import { yearlyBillsTotal } from '../../core/util/recurring.util';
 
     <main class="mt-4 flex-1 px-4" style="padding-bottom: var(--nav-clearance)">
       <section class="rounded-[1.5rem] bg-raised p-5">
-        <h2 class="text-[1.35rem] font-semibold text-ink">Lower your bills</h2>
+        <h2 class="text-[1.35rem] font-semibold text-ink">Stay ahead of your bills</h2>
         <p class="mt-1 text-[0.95rem] leading-relaxed text-ink-muted">
-          These payments come back on a regular rhythm. Worth a look now and then.
+          Keep the bills you pay regularly and their next dates together.
         </p>
 
         @if (featured().length === 0) {
           <p class="mt-6 text-[0.95rem] text-ink-muted">
-            Budgee has not spotted any recurring payments yet. Once the same merchant appears at a
-            regular interval it will show up here.
+            You have not added any bills yet. Add one to start tracking its next payment date.
           </p>
+          <a routerLink="/save/bills"
+            class="mt-5 flex min-h-12 items-center justify-center rounded-full bg-accent px-5 font-semibold text-accent-ink">
+            Add a bill
+          </a>
         } @else {
           <ul class="mt-5 flex flex-col gap-4">
             @for (item of featured(); track item.id) {
@@ -78,7 +80,7 @@ import { yearlyBillsTotal } from '../../core/util/recurring.util';
             routerLink="/save/bills"
             class="mt-4 flex min-h-[3rem] items-center justify-center text-[1rem] font-semibold text-ink"
           >
-            See all bills
+            Manage bills
           </a>
         }
       </section>

@@ -39,7 +39,7 @@ import { Icon } from './icon';
       <div class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-6">
         <ng-content />
       </div>
-      <footer class="shrink-0 px-4" style="padding-bottom: calc(var(--safe-bottom) + 0.75rem)">
+      <footer class="shrink-0 px-4" style="padding-bottom: calc(var(--safe-bottom) + 1.5rem)">
         <ng-content select="[sheetFooter]" />
       </footer>
     </section>

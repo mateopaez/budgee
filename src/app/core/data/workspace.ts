@@ -4,6 +4,7 @@ import type {
   CategoryGroup,
   LinkedAccount,
   ProviderConnection,
+  RecurringPayment,
   Transaction,
   UserPreferences,
   Wallet,
@@ -50,6 +51,7 @@ export interface Workspace {
   readonly transactions: readonly Transaction[];
   readonly connections: readonly ProviderConnection[];
   readonly linkedAccounts: readonly LinkedAccount[];
+  readonly recurringPayments: readonly RecurringPayment[];
 }
 
 export interface WorkspaceIdentity {
@@ -97,6 +99,7 @@ export function createEmptyWorkspace(identity: WorkspaceIdentity, createdAt: str
     transactions: [],
     connections: [],
     linkedAccounts: [],
+    recurringPayments: [],
   };
 }
 
@@ -121,5 +124,6 @@ export function createDemoWorkspace(identity: WorkspaceIdentity, createdAt: stri
     transactions: demoTransactions(),
     connections: demoConnections(),
     linkedAccounts: demoLinkedAccounts(),
+    recurringPayments: [],
   };
 }

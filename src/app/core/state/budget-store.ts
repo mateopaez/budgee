@@ -5,6 +5,8 @@ import type {
   CategoryGroup,
   Transaction,
   TransactionDraft,
+  RecurringPayment,
+  RecurringPaymentDraft,
   UserPreferences,
   Wallet,
 } from '../models';
@@ -19,7 +21,7 @@ import { createId } from '../util/id.util';
 import { toIsoDate, type IsoDate } from '../util/date.util';
 import { periodContaining, shiftPeriod } from '../util/budget-period.util';
 import { computeBudgetSummary, type BudgetSummary } from '../util/budget-calc.util';
-import { detectRecurringPayments } from '../util/recurring.util';
+import { monthlyEquivalent } from '../util/recurring.util';
 import { computeWalletBalances } from '../util/wallet-balance.util';
 import { hasSplits } from '../util/transaction-split.util';
 import { walletIdsForImport } from '../plaid/map-plaid-transaction';
@@ -128,8 +130,8 @@ export class BudgetStore {
     });
   });
 
-  readonly recurringPayments = computed(() =>
-    detectRecurringPayments(this.transactions(), this.today()),
+  readonly recurringPayments = computed<readonly RecurringPayment[]>(
+    () => this.workspaceSignal()?.recurringPayments ?? [],
   );
 
   readonly needsReviewCount = computed(
@@ -371,6 +373,59 @@ export class BudgetStore {
     this.patch((ws) => ({ ...ws, transactions: ws.transactions.filter((t) => t.id !== id) }));
     if (this.activeUid) {
       void this.persist(() => this.repository.removeTransaction(this.activeUid as string, id));
+    }
+  }
+
+  addRecurringPayment(draft: RecurringPaymentDraft): RecurringPayment {
+    const now = new Date().toISOString();
+    const payment: RecurringPayment = {
+      ...draft,
+      id: createId('bill'),
+      monthlyCents: monthlyEquivalent(draft.amountCents, draft.cadence),
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.patch((ws) => ({ ...ws, recurringPayments: [...ws.recurringPayments, payment] }));
+    if (this.activeUid) {
+      void this.persist(() =>
+        this.repository.upsertRecurringPayment(this.activeUid as string, payment),
+      );
+    }
+    return payment;
+  }
+
+  updateRecurringPayment(id: string, draft: RecurringPaymentDraft): void {
+    let updated: RecurringPayment | null = null;
+    this.patch((ws) => ({
+      ...ws,
+      recurringPayments: ws.recurringPayments.map((payment) => {
+        if (payment.id !== id) return payment;
+        updated = {
+          ...payment,
+          ...draft,
+          monthlyCents: monthlyEquivalent(draft.amountCents, draft.cadence),
+          updatedAt: new Date().toISOString(),
+        };
+        return updated;
+      }),
+    }));
+    if (updated && this.activeUid) {
+      const payment = updated;
+      void this.persist(() =>
+        this.repository.upsertRecurringPayment(this.activeUid as string, payment),
+      );
+    }
+  }
+
+  deleteRecurringPayment(id: string): void {
+    this.patch((ws) => ({
+      ...ws,
+      recurringPayments: ws.recurringPayments.filter((payment) => payment.id !== id),
+    }));
+    if (this.activeUid) {
+      void this.persist(() =>
+        this.repository.removeRecurringPayment(this.activeUid as string, id),
+      );
     }
   }
 

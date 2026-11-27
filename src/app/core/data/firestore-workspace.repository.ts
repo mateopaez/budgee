@@ -35,10 +35,12 @@ import {
   mapCategoryGroup,
   mapConnection,
   mapLinkedAccount,
+  mapRecurringPayment,
   mapTransaction,
   mapUserProfile,
   mapWallet,
   transactionToDoc,
+  recurringPaymentToDoc,
   userProfileToDoc,
   walletToDoc,
   type UserProfileDoc,
@@ -50,6 +52,7 @@ import type {
   CategoryGroup,
   LinkedAccount,
   ProviderConnection,
+  RecurringPayment,
   Transaction,
   UserPreferences,
   Wallet,
@@ -126,6 +129,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
     let transactions: Transaction[] = [];
     let connections: ProviderConnection[] = [];
     let linkedAccounts: LinkedAccount[] = [];
+    let recurringPayments: RecurringPayment[] = [];
     const ready = {
       profile: false,
       groups: false,
@@ -135,6 +139,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
       transactions: false,
       connections: false,
       linkedAccounts: false,
+      recurringPayments: false,
     };
 
     const emit = (): void => {
@@ -151,6 +156,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
         transactions,
         connections,
         linkedAccounts,
+        recurringPayments,
       }));
     };
 
@@ -209,6 +215,9 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
     });
     watch('linkedAccounts', 'linkedAccounts', mapLinkedAccount, (items) => {
       linkedAccounts = items;
+    });
+    watch('recurringPayments', 'recurringPayments', mapRecurringPayment, (items) => {
+      recurringPayments = items;
     });
 
     return () => this.stopListening();
@@ -302,6 +311,18 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
     batch.delete(doc(this.db, 'users', uid, 'transactions', transactionId));
     batch.set(doc(this.db, 'users', uid), { updatedAt: serverTimestamp() }, { merge: true });
     await batch.commit();
+  }
+
+  async upsertRecurringPayment(uid: string, payment: RecurringPayment): Promise<void> {
+    await setDoc(
+      doc(this.db, 'users', uid, 'recurringPayments', payment.id),
+      recurringPaymentToDoc(payment),
+    );
+    await this.touchUser(uid);
+  }
+
+  async removeRecurringPayment(uid: string, paymentId: string): Promise<void> {
+    await this.deleteDoc(uid, 'recurringPayments', paymentId);
   }
 
   async removeTransactions(uid: string, transactionIds: readonly string[]): Promise<void> {
@@ -442,7 +463,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
   // ---------------------------------------------------------------- private
 
   private async assembleWorkspace(uid: string, profile: UserProfileDoc): Promise<Workspace> {
-    const [groups, categories, wallets, budgets, transactions, connections, linkedAccounts] =
+    const [groups, categories, wallets, budgets, transactions, connections, linkedAccounts, recurringPayments] =
       await Promise.all([
         this.listMapped(uid, 'categoryGroups', mapCategoryGroup),
         this.listMapped(uid, 'categories', mapCategory),
@@ -451,6 +472,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
         this.listMapped(uid, 'transactions', mapTransaction),
         this.listMapped(uid, 'connections', mapConnection),
         this.listMapped(uid, 'linkedAccounts', mapLinkedAccount),
+        this.listMapped(uid, 'recurringPayments', mapRecurringPayment),
       ]);
 
     transactions.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
@@ -463,6 +485,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
       transactions,
       connections,
       linkedAccounts,
+      recurringPayments,
     });
   }
 
@@ -477,6 +500,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
       transactions: readonly Transaction[];
       connections: readonly ProviderConnection[];
       linkedAccounts: readonly LinkedAccount[];
+      recurringPayments: readonly RecurringPayment[];
     },
   ): Workspace {
     return {
@@ -498,6 +522,7 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
       transactions: collections.transactions,
       connections: collections.connections,
       linkedAccounts: collections.linkedAccounts,
+      recurringPayments: collections.recurringPayments,
     };
   }
 
@@ -551,6 +576,12 @@ export class FirestoreWorkspaceRepository implements WorkspaceRepository {
       ops.push({
         path: ['users', workspace.uid, 'linkedAccounts', account.id],
         data: linkedAccountToDoc(account),
+      });
+    }
+    for (const payment of workspace.recurringPayments) {
+      ops.push({
+        path: ['users', workspace.uid, 'recurringPayments', payment.id],
+        data: recurringPaymentToDoc(payment),
       });
     }
 

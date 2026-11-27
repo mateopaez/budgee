@@ -113,6 +113,8 @@
   html,
   body {
     height: 100%;
+    /* Prevent double-tap zoom while preserving panning and pinch-to-zoom. */
+    touch-action: manipulation;
   }
 
   body {

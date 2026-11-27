@@ -135,10 +135,12 @@ export function detectRecurringPayments(
       amountCents: typical,
       cadence,
       monthlyCents: monthlyEquivalent(typical, cadence),
-      lastChargedOn: last.date,
       nextDueOn: nextDueDate(last.date, cadence, today),
+      createdAt: `${last.date}T00:00:00.000Z`,
+      updatedAt: `${last.date}T00:00:00.000Z`,
+      lastChargedOn: last.date,
       occurrences: sorted.length,
-      transactionIds: sorted.map((t) => t.id),
+      transactionIds: sorted.map((transaction) => transaction.id),
     });
   }
 
