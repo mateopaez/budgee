@@ -1,7 +1,7 @@
 import { makeBudget } from '../testing/factories';
 import {
+  calendarMonthName,
   elapsedDaysInPeriod,
-  leftToSpendLabel,
   periodContaining,
   periodLengthInDays,
   remainingDaysInPeriod,
@@ -83,9 +83,13 @@ describe('budget period boundaries', () => {
   });
 });
 
-describe('left to spend label', () => {
-  it('names the month for monthly budgets and the period otherwise', () => {
-    expect(leftToSpendLabel('monthly')).toBe('Left to spend this month');
-    expect(leftToSpendLabel('weekly')).toBe('Left to spend this period');
+describe('calendar month name', () => {
+  it('names the month only when periods follow calendar months', () => {
+    const monthly = makeBudget();
+    expect(calendarMonthName(monthly, periodContaining(monthly, '2026-09-08'))).toBe('September');
+    const midMonth = makeBudget({ monthlyStartDay: 15 });
+    expect(calendarMonthName(midMonth, periodContaining(midMonth, '2026-09-08'))).toBeNull();
+    const weekly = makeBudget({ periodType: 'weekly' });
+    expect(calendarMonthName(weekly, periodContaining(weekly, '2026-09-08'))).toBeNull();
   });
 });

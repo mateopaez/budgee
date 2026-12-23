@@ -13,7 +13,7 @@ export interface PickerOption {
   readonly groupName?: string;
 }
 
-/** Reusable searchable chooser used for categories, wallets and recurrence. */
+/** Reusable searchable chooser used for categories, wallets and bill schedules. */
 @Component({
   selector: 'app-option-picker-sheet',
   changeDetection: ChangeDetectionStrategy.OnPush,

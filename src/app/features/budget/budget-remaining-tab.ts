@@ -5,28 +5,27 @@ import { PeriodSelector } from '../../shared/ui/period-selector';
 import { RemainingArc, type RemainingArcSegment } from '../../shared/charts/remaining-arc';
 import { ProgressRing } from '../../shared/charts/progress-ring';
 import { CategoryMark } from '../../shared/ui/category-mark';
-import { leftToSpendLabel } from '../../core/util/budget-period.util';
+import { OutsideBudgetLink } from '../../shared/ui/outside-budget-link';
+import {
+  budgetLeftHeadline,
+  planDisplayState,
+  type CategoryStatus,
+} from '../../core/util/budget-calc.util';
 import type { IconName } from '../../shared/ui/icon-set';
 
-const MAX_RENDERED_SEGMENTS = 5;
+/** Small groups are merged past this, so their labels do not overlap. */
+const MAX_RENDERED_SEGMENTS = 4;
 
-/** Remaining tab: how much of each plan is still available in this period. */
 interface AmountStatus {
   readonly plannedCents: number;
   readonly spentCents: number;
-  readonly remainingCents: number;
-  readonly state: 'under' | 'exact' | 'over';
 }
 
-/** True when nothing is planned and nothing has been spent yet. */
-function isUnbudgeted(status: AmountStatus): boolean {
-  return status.plannedCents === 0 && status.spentCents === 0;
-}
-
+/** Remaining tab: how much of each plan is still available in this period. */
 @Component({
   selector: 'app-budget-remaining-tab',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [PeriodSelector, RemainingArc, ProgressRing, CategoryMark],
+  imports: [PeriodSelector, RemainingArc, ProgressRing, CategoryMark, OutsideBudgetLink],
   host: { class: 'flex flex-col gap-4 pt-1' },
   template: `
     @if (summary(); as s) {
@@ -36,21 +35,28 @@ function isUnbudgeted(status: AmountStatus): boolean {
           [remainingCents]="Math.max(0, s.leftToSpendCents)"
           [size]="320"
           [thickness]="18"
-          [ariaLabel]="'Budget used versus ' + leftLabel().toLowerCase()"
+          [ariaLabel]="'Budget used, by group'"
         >
           @if (focus(); as f) {
             <app-category-mark [icon]="f.icon" [color]="f.color" [size]="52" [solid]="true" />
           }
           <span
             class="mt-2 text-[2rem] leading-none font-bold"
-            [style.color]="s.leftToSpendCents < 0 ? 'var(--color-negative)' : 'var(--color-ink)'"
+            [style.color]="headline()?.over ? 'var(--color-negative)' : 'var(--color-ink)'"
           >
-            {{ money.summary(Math.abs(s.leftToSpendCents)) }}
+            {{ money.summary(headline()?.amountCents ?? 0) }}
           </span>
-          <span class="mt-1 text-[0.68rem] tracking-[0.16em] text-ink-muted uppercase">
-            {{ s.leftToSpendCents < 0 ? 'Over budget' : 'Left to spend' }}
+          <span class="mt-1 max-w-[8.5rem] text-[0.72rem] leading-snug text-ink-muted">
+            {{ headline()?.label }}
           </span>
         </app-remaining-arc>
+        <div class="px-3">
+          <p class="text-center text-[0.85rem] text-ink-muted">
+            {{ money.summary(s.spentOnPlannedCents) }} of
+            {{ money.summary(s.plannedExpenseCents) }} budgeted
+          </p>
+          <app-outside-budget-link />
+        </div>
       </section>
 
       <app-period-selector [label]="s.period.label" (step)="store.stepPeriod($event)" />
@@ -63,7 +69,7 @@ function isUnbudgeted(status: AmountStatus): boolean {
               class="text-[1rem] font-semibold"
               [style.color]="stateColor(group)"
             >
-              {{ amountLabel(group) }}
+              {{ money.planStatus(group, 'On budget') }}
             </p>
           </div>
 
@@ -74,7 +80,7 @@ function isUnbudgeted(status: AmountStatus): boolean {
                   [icon]="item.icon"
                   [progress]="item.progress"
                   [color]="item.color"
-                  [over]="item.state === 'over'"
+                  [over]="isOver(item)"
                   [size]="80"
                 />
                 <span class="mt-2 text-[0.66rem] tracking-wider text-ink-muted uppercase">
@@ -84,7 +90,7 @@ function isUnbudgeted(status: AmountStatus): boolean {
                   class="mt-0.5 text-[0.9rem] font-semibold"
                   [style.color]="stateColor(item)"
                 >
-                  {{ amountLabel(item) }}
+                  {{ money.planStatus(item) }}
                 </span>
               </li>
             }
@@ -92,18 +98,21 @@ function isUnbudgeted(status: AmountStatus): boolean {
         </section>
       }
 
-      @if (s.otherExpensesCents > 0) {
+      @for (section of inflows(); track section.title) {
         <section class="rounded-[1.5rem] bg-raised p-5">
-          <div class="flex items-baseline justify-between gap-3">
-            <h2 class="text-[1.2rem] font-semibold text-ink">Unplanned</h2>
-            <p class="text-[1rem] font-semibold text-ink">
-              {{ money.summary(s.otherExpensesCents) }}
-            </p>
-          </div>
-          <p class="mt-3 border-t border-line pt-4 text-[0.9rem] leading-relaxed text-ink-muted">
-            Spending in categories with no plan this period. It does not change what is left to
-            spend, but it does affect the projection.
-          </p>
+          <h2 class="text-[1.2rem] font-semibold text-ink">{{ section.title }}</h2>
+          <ul class="mt-4 flex flex-col gap-3 border-t border-line pt-4">
+            @for (item of section.items; track item.categoryId) {
+              <li class="flex items-center gap-3">
+                <app-category-mark [icon]="item.icon" [color]="item.color" [size]="40" />
+                <span class="min-w-0 flex-1 truncate text-[1rem] text-ink">{{ item.name }}</span>
+                <span class="shrink-0 text-right text-[0.9rem] text-ink-muted">
+                  <span class="font-semibold text-ink">{{ money.summary(item.spentCents) }}</span>
+                  {{ section.verb }} of {{ money.summary(item.plannedCents) }}
+                </span>
+              </li>
+            }
+          </ul>
         </section>
       }
     } @else {
@@ -117,9 +126,11 @@ export class BudgetRemainingTab {
   protected readonly Math = Math;
 
   protected readonly summary = this.store.summary;
-  protected readonly leftLabel = computed(() =>
-    leftToSpendLabel(this.store.activeBudget()?.periodType),
-  );
+  protected readonly headline = computed(() => {
+    const summary = this.summary();
+    const budget = this.store.activeBudget();
+    return summary && budget ? budgetLeftHeadline(budget, summary) : null;
+  });
 
   protected readonly segments = computed<RemainingArcSegment[]>(() => {
     const s = this.summary();
@@ -132,14 +143,6 @@ export class BudgetRemainingTab {
         value: g.spentCents,
         amountLabel: this.money.summary(g.spentCents),
       }));
-    if (s.otherExpensesCents > 0) {
-      list.push({
-        id: 'other',
-        label: 'Unplanned',
-        value: s.otherExpensesCents,
-        amountLabel: this.money.summary(s.otherExpensesCents),
-      });
-    }
     list.sort((a, b) => b.value - a.value);
     if (list.length <= MAX_RENDERED_SEGMENTS) return list;
 
@@ -172,44 +175,47 @@ export class BudgetRemainingTab {
     };
   });
 
-  protected readonly groups = computed(() => {
+  protected readonly groups = computed(() =>
+    (this.summary()?.groups ?? []).map((group) => ({
+      ...group,
+      items: group.categories.map((c) => this.withCategory(c)),
+    })),
+  );
+
+  /** Income and savings are goals to reach, so they never read as "left" or "over". */
+  protected readonly inflows = computed(() => {
     const s = this.summary();
     if (!s) return [];
-    const categories = this.store.categoriesById();
-    return s.groups.map((group) => ({
-      ...group,
-      items: group.categories.map((c) => {
-        const category = categories.get(c.categoryId);
-        return {
-          categoryId: c.categoryId,
-          name: category?.name ?? 'Category',
-          icon: (category?.icon ?? 'box') as IconName,
-          color: category?.color ?? 'var(--color-cat-misc)',
-          progress: c.progress,
-          plannedCents: c.plannedCents,
-          spentCents: c.spentCents,
-          remainingCents: c.remainingCents,
-          state: c.state,
-        };
-      }),
-    }));
+    return [
+      { title: 'Income', verb: 'received', items: s.income.map((c) => this.withCategory(c)) },
+      { title: 'Savings', verb: 'saved', items: s.savings.map((c) => this.withCategory(c)) },
+    ].filter((section) => section.items.length > 0);
   });
 
-  /** "$120 left", "$40 over", "$1,750 spent of $1,750" when exactly on plan, or "No budget set". */
-  protected amountLabel(status: AmountStatus): string {
-    if (isUnbudgeted(status)) return 'No budget set';
-    if (status.state === 'exact') {
-      return `${this.money.summary(status.spentCents)} spent of ${this.money.summary(status.plannedCents)}`;
-    }
-    const word = status.state === 'over' ? 'over' : 'left';
-    return `${this.money.summary(Math.abs(status.remainingCents))} ${word}`;
+  private withCategory(status: CategoryStatus) {
+    const category = this.store.categoriesById().get(status.categoryId);
+    return {
+      ...status,
+      name: category?.name ?? 'Category',
+      icon: (category?.icon ?? 'box') as IconName,
+      color: category?.color ?? 'var(--color-cat-misc)',
+    };
+  }
+
+  protected isOver(status: AmountStatus): boolean {
+    return planDisplayState(status) === 'over';
   }
 
   protected stateColor(status: AmountStatus): string {
-    if (isUnbudgeted(status)) return 'var(--color-ink-muted)';
-    const { state } = status;
-    if (state === 'over') return 'var(--color-negative)';
-    if (state === 'exact') return 'var(--color-accent)';
-    return 'var(--color-ink)';
+    switch (planDisplayState(status)) {
+      case 'unset':
+        return 'var(--color-ink-muted)';
+      case 'over':
+        return 'var(--color-negative)';
+      case 'done':
+        return 'var(--color-positive)';
+      case 'left':
+        return 'var(--color-ink)';
+    }
   }
 }

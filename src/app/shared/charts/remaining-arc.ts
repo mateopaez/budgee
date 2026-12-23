@@ -24,7 +24,7 @@ interface RenderedLabel {
 
 /**
  * Open horseshoe gauge for Budget → Remaining.
- * White segments = spending used (by group); the dim trailing arc = left to spend.
+ * White segments = spending used (by group); the dim trailing arc = left in the budget.
  */
 @Component({
   selector: 'app-remaining-arc',
@@ -83,7 +83,7 @@ export class RemainingArc {
   readonly remainingCents = input(0);
   readonly size = input(300);
   readonly thickness = input(18);
-  readonly ariaLabel = input('Budget used versus left to spend');
+  readonly ariaLabel = input('Budget used versus left in the budget');
 
   /** Bottom opening, as a fraction of a full turn (≈ 5 o'clock → 7 o'clock). */
   private readonly openingRatio = 0.22;

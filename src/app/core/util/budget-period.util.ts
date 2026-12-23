@@ -156,10 +156,8 @@ export function elapsedDaysInPeriod(period: BudgetPeriod, today: IsoDate): numbe
   return Math.min(length, diffDays(period.start, today) + 1);
 }
 
-/**
- * The one name for "planned budget minus spent", used everywhere that figure
- * appears: "Left to spend this month", or "this period" for other budgets.
- */
-export function leftToSpendLabel(periodType: BudgetPeriodType | undefined): string {
-  return `Left to spend this ${periodType === 'monthly' ? 'month' : 'period'}`;
+/** Month name for budgets that follow calendar months, null for any other period. */
+export function calendarMonthName(budget: Budget, period: BudgetPeriod): string | null {
+  if (budget.periodType !== 'monthly' || budget.monthlyStartDay !== 1) return null;
+  return monthLabel(period.start).split(' ')[0];
 }

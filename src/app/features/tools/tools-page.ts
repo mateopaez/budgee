@@ -5,7 +5,6 @@ import { OptionPickerSheet, type PickerOption } from '../../shared/ui/option-pic
 import { BudgetStore } from '../../core/state/budget-store';
 import { SessionService } from '../../core/state/session.service';
 import { ConfirmService } from '../../shared/ui/confirm.service';
-import { PlaidApi } from '../../core/data/plaid-api';
 import { exportTransactionsCsv } from './csv-export';
 import type { IconName } from '../../shared/ui/icon-set';
 
@@ -23,7 +22,7 @@ interface ToolCard {
   readonly icon: IconName;
   readonly color: string;
   readonly link?: string;
-  readonly action?: 'export' | 'reset' | 'disconnect-plaid';
+  readonly action?: 'export' | 'reset';
   readonly soon?: boolean;
 }
 
@@ -123,21 +122,9 @@ interface ToolCard {
 
       <p class="mt-5 text-center text-[0.82rem] text-ink-faint">Budgee MVP 0.1</p>
 
-      @if (store.status() === 'seeding' || disconnecting()) {
+      @if (store.status() === 'seeding') {
         <p class="mt-3 text-center text-[0.9rem] text-ink-muted" role="status" aria-live="polite">
-          {{ disconnecting() ? 'Disconnecting your bank…' : 'Updating your Firestore data…' }}
-        </p>
-      }
-      @if (notice(); as text) {
-        <p class="mt-3 text-center text-[0.9rem] text-ink-muted" role="status">{{ text }}</p>
-      }
-      @if (disconnectError(); as text) {
-        <p
-          class="mt-3 rounded-2xl border px-4 py-3 text-center text-[0.9rem]"
-          style="border-color: color-mix(in srgb, var(--color-negative) 40%, transparent); color: #ffa9ac"
-          role="alert"
-        >
-          {{ text }}
+          Updating your Firestore data…
         </p>
       }
       @if (store.error(); as message) {
@@ -166,13 +153,9 @@ export class ToolsPage {
   protected readonly store = inject(BudgetStore);
   private readonly session = inject(SessionService);
   private readonly confirm = inject(ConfirmService);
-  private readonly plaid = inject(PlaidApi);
   private readonly router = inject(Router);
 
   protected readonly resetOpen = signal(false);
-  protected readonly disconnecting = signal(false);
-  protected readonly notice = signal<string | null>(null);
-  protected readonly disconnectError = signal<string | null>(null);
 
   protected readonly name = computed(() => this.store.workspace()?.displayName || 'You');
   protected readonly email = computed(() => this.store.workspace()?.email || '');
@@ -182,7 +165,7 @@ export class ToolsPage {
     {
       id: 'bank',
       title: 'Bank Connections',
-      body: 'Handle your connected bank accounts',
+      body: 'Connect, sync or disconnect a bank',
       icon: 'bank',
       color: 'var(--color-cat-transport)',
       link: '/bank-connections',
@@ -236,14 +219,6 @@ export class ToolsPage {
       action: 'reset',
     },
     {
-      id: 'disconnect-plaid',
-      title: 'Disconnect bank',
-      body: 'Remove the bank link and keep your data',
-      icon: 'link',
-      color: 'var(--color-cat-bills)',
-      action: 'disconnect-plaid',
-    },
-    {
       id: 'faq',
       title: 'FAQ',
       body: 'Frequently asked questions',
@@ -292,7 +267,6 @@ export class ToolsPage {
       return;
     }
     if (card.action === 'reset') this.resetOpen.set(true);
-    if (card.action === 'disconnect-plaid') void this.disconnectPlaid();
   }
 
   protected async reset(mode: string): Promise<void> {
@@ -311,41 +285,6 @@ export class ToolsPage {
       else await this.store.resetToEmpty();
     } catch {
       // BudgetStore surfaces the error for the tools page alert.
-    }
-  }
-
-  protected async disconnectPlaid(): Promise<void> {
-    if (this.disconnecting()) return;
-    this.notice.set(null);
-    this.disconnectError.set(null);
-    const connections = this.store
-      .connections()
-      .filter((connection) => connection.provider === 'plaid');
-    if (connections.length === 0) {
-      this.notice.set('No bank is connected.');
-      return;
-    }
-    const confirmed = await this.confirm.ask({
-      title: 'Disconnect bank?',
-      message:
-        'The bank link is removed. Transactions, wallets and budgets stay in Budgee. Reset data does not do this.',
-      confirmLabel: 'Disconnect bank',
-    });
-    if (!confirmed) return;
-    this.disconnecting.set(true);
-    try {
-      for (const connection of connections) {
-        await this.plaid.disconnect(connection.id);
-      }
-      this.notice.set(
-        connections.length === 1
-          ? `${connections[0]?.institutionName ?? 'Bank'} disconnected.`
-          : 'Banks disconnected.',
-      );
-    } catch (error) {
-      this.disconnectError.set(error instanceof Error ? error.message : 'Could not disconnect your bank');
-    } finally {
-      this.disconnecting.set(false);
     }
   }
 

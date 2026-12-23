@@ -37,7 +37,6 @@ import { CATEGORY_IDS } from '../../core/data/taxonomy';
 import { splitsSumCents } from '../../core/util/transaction-split.util';
 import { findSimilarUncategorized } from '../../core/util/similar-transactions.util';
 import type {
-  RecurrenceRule,
   Transaction,
   TransactionDraft,
   TransactionSplit,
@@ -45,7 +44,7 @@ import type {
 } from '../../core/models';
 import type { IconName } from '../../shared/ui/icon-set';
 
-type PickerKind = 'category' | 'splitCategory' | 'fromWallet' | 'toWallet' | 'recurrence' | null;
+type PickerKind = 'category' | 'splitCategory' | 'fromWallet' | 'toWallet' | null;
 
 interface SplitDraft {
   readonly id: string;
@@ -65,15 +64,6 @@ const AMOUNT_MESSAGES = {
   decimals: 'Use up to two decimal places, like 12.50',
   tooLarge: `Enter an amount up to ${formatMoney(MAX_AMOUNT_CENTS, { decimals: true })}`,
 } as const;
-
-const RECURRENCE_LABELS: Record<RecurrenceRule, string> = {
-  none: 'Never repeat',
-  weekly: 'Every week',
-  biweekly: 'Every two weeks',
-  monthly: 'Every month',
-  quarterly: 'Every three months',
-  yearly: 'Every year',
-};
 
 /**
  * Create and edit transactions.
@@ -392,18 +382,6 @@ const RECURRENCE_LABELS: Record<RecurrenceRule, string> = {
             </p>
           }
 
-          <button
-            type="button"
-            class="flex min-h-[3.75rem] w-full items-center gap-3 border-b border-line text-left"
-            (click)="picker.set('recurrence')"
-          >
-            <span class="flex size-9 items-center justify-center text-ink-muted" aria-hidden="true">
-              <app-icon name="repeat" [size]="22" />
-            </span>
-            <span class="flex-1 text-[1rem] text-ink">{{ recurrenceLabel() }}</span>
-            <app-icon name="chevronRight" [size]="18" />
-          </button>
-
           <div class="flex min-h-[3.75rem] items-center gap-3">
             <span class="flex size-9 items-center justify-center text-ink-muted" aria-hidden="true">
               <app-icon name="eyeOff" [size]="22" />
@@ -505,16 +483,6 @@ const RECURRENCE_LABELS: Record<RecurrenceRule, string> = {
           (cancel)="picker.set(null)"
         />
       }
-      @case ('recurrence') {
-        <app-option-picker-sheet
-          title="Repeat"
-          [options]="recurrenceOptions"
-          [searchable]="false"
-          [selected]="form.controls.recurrence.value"
-          (choose)="pickRecurrence($event)"
-          (cancel)="picker.set(null)"
-        />
-      }
     }
     }
   `,
@@ -544,10 +512,6 @@ export class TransactionEditorPage {
     { id: 'transfer', label: 'Transfer' },
   ];
 
-  protected readonly recurrenceOptions: PickerOption[] = (
-    Object.keys(RECURRENCE_LABELS) as RecurrenceRule[]
-  ).map((id) => ({ id, label: RECURRENCE_LABELS[id] }));
-
   private readonly transactionId = toSignal(
     this.route.paramMap.pipe(map((params) => params.get('id'))),
     { initialValue: null },
@@ -565,7 +529,6 @@ export class TransactionEditorPage {
     merchant: ['', Validators.maxLength(TITLE_MAX)],
     note: ['', Validators.maxLength(NOTE_MAX)],
     date: ['', Validators.required],
-    recurrence: ['none' as RecurrenceRule],
     excludedFromBudget: [false],
   });
 
@@ -622,7 +585,6 @@ export class TransactionEditorPage {
       merchant: existing.merchant,
       note: existing.note ?? '',
       date: existing.date,
-      recurrence: existing.recurrence,
       excludedFromBudget: existing.excludedFromBudget,
     });
     if (existing.type === 'expense' && existing.splits && existing.splits.length >= 2) {
@@ -717,11 +679,6 @@ export class TransactionEditorPage {
   protected readonly showNoteCount = computed(
     () => this.noteLength() >= NOTE_MAX - COUNTER_MARGIN * 2,
   );
-
-  protected readonly recurrenceLabel = computed(() => {
-    this.formState();
-    return RECURRENCE_LABELS[this.form.controls.recurrence.value];
-  });
 
   protected readonly totalAmountLabel = computed(() => {
     this.formState();
@@ -848,11 +805,6 @@ export class TransactionEditorPage {
         this.form.controls[other].setValue(alternative);
       }
     }
-    this.picker.set(null);
-  }
-
-  protected pickRecurrence(id: string): void {
-    this.form.controls.recurrence.setValue(id as RecurrenceRule);
     this.picker.set(null);
   }
 
@@ -1064,7 +1016,6 @@ export class TransactionEditorPage {
       fromWalletId: value.type === 'income' ? null : value.fromWalletId,
       toWalletId: value.type === 'expense' ? null : value.toWalletId,
       excludedFromBudget: value.excludedFromBudget,
-      recurrence: value.recurrence,
       ...(splits ? { splits } : { splits: undefined }),
     };
 

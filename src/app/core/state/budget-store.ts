@@ -285,6 +285,7 @@ export class BudgetStore {
       ...rest,
       id: createId('tx'),
       currency: 'CAD',
+      recurrence: 'none',
       needsReview: false,
       linkedAccountId: null,
       createdAt: now,

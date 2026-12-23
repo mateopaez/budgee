@@ -8,11 +8,14 @@ import {
 } from '../testing/factories';
 import { periodContaining } from './budget-period.util';
 import {
+  budgetLeftHeadline,
   categoryStatus,
   computeBudgetSummary,
   expenseSpendByCategory,
   isBudgetIncluded,
   isFutureExpense,
+  isOutsideBudget,
+  planDisplayState,
   projectPeriod,
   totalByType,
 } from './budget-calc.util';
@@ -289,5 +292,108 @@ describe('future dated expenses', () => {
     expect(isFutureExpense({ type: 'expense', date: '2026-09-09' }, TODAY)).toBe(true);
     expect(isFutureExpense({ type: 'expense', date: TODAY }, TODAY)).toBe(false);
     expect(isFutureExpense({ type: 'income', date: '2026-09-09' }, TODAY)).toBe(false);
+  });
+});
+
+describe('plan display state', () => {
+  it('treats a difference under a dollar as done, in either direction', () => {
+    expect(planDisplayState({ plannedCents: 4_500, spentCents: 4_499 })).toBe('done');
+    expect(planDisplayState({ plannedCents: 4_499, spentCents: 4_499 })).toBe('done');
+    expect(planDisplayState({ plannedCents: 4_460, spentCents: 4_499 })).toBe('done');
+    expect(planDisplayState({ plannedCents: 4_399, spentCents: 4_499 })).toBe('over');
+    expect(planDisplayState({ plannedCents: 4_599, spentCents: 4_499 })).toBe('left');
+  });
+
+  it('does not call a small plan done before anything is spent', () => {
+    expect(planDisplayState({ plannedCents: 50, spentCents: 0 })).toBe('left');
+    expect(planDisplayState({ plannedCents: 0, spentCents: 0 })).toBe('unset');
+    expect(planDisplayState({ plannedCents: 0, spentCents: 500 })).toBe('over');
+  });
+});
+
+describe('budget left headline', () => {
+  const budget = makeBudget();
+  const period = periodContaining(budget, TODAY);
+
+  it('names the month and never shows a negative amount', () => {
+    expect(budgetLeftHeadline(budget, { period, leftToSpendCents: 35_300 })).toEqual({
+      label: "Left in September's budget",
+      amountCents: 35_300,
+      over: false,
+    });
+    expect(budgetLeftHeadline(budget, { period, leftToSpendCents: -4_000 })).toEqual({
+      label: "Over September's budget",
+      amountCents: 4_000,
+      over: true,
+    });
+    expect(budgetLeftHeadline(budget, { period, leftToSpendCents: -39 })).toMatchObject({
+      amountCents: 0,
+      over: false,
+    });
+  });
+
+  it('uses the dates for other periods', () => {
+    const weekly = makeBudget({ periodType: 'weekly' });
+    const week = periodContaining(weekly, TODAY);
+    expect(budgetLeftHeadline(weekly, { period: week, leftToSpendCents: 100 }).label).toBe(
+      `Left in this budget (${week.label})`,
+    );
+  });
+});
+
+describe('spending outside the budget', () => {
+  const byId = new Map(wallets.map((w) => [w.id, w]));
+  const budget = makeBudget();
+
+  it('matches unplanned, counted expenses only', () => {
+    const misc = { categoryId: 'cat_misc' };
+    expect(isOutsideBudget(makeTransaction(misc), budget, byId, TODAY)).toBe(true);
+    expect(isOutsideBudget(makeTransaction(), budget, byId, TODAY)).toBe(false);
+    const skipped = [
+      { ...misc, excludedFromBudget: true },
+      { ...misc, date: '2026-09-20' },
+      { ...misc, type: 'income' as const },
+    ];
+    for (const patch of skipped) {
+      expect(isOutsideBudget(makeTransaction(patch), budget, byId, TODAY)).toBe(false);
+    }
+    const plannedOnly = makeBudget({ includeAllTransactions: false });
+    expect(isOutsideBudget(makeTransaction(misc), plannedOnly, byId, TODAY)).toBe(false);
+  });
+
+  it('matches a split with one unplanned line', () => {
+    const tx = makeTransaction({
+      splits: [
+        { id: 'a', categoryId: 'cat_groceries', amountCents: 400, settled: false },
+        { id: 'b', categoryId: 'cat_misc', amountCents: 600, settled: false },
+      ],
+    });
+    expect(isOutsideBudget(tx, budget, byId, TODAY)).toBe(true);
+  });
+});
+
+describe('income and savings plans', () => {
+  it('are kept out of the expense groups and track what came in', () => {
+    const budget = makeBudget({
+      plans: [
+        makePlan(),
+        makePlan({ categoryId: 'cat_salary', kind: 'income', plannedCents: 380_000 }),
+        makePlan({ categoryId: 'cat_savings', kind: 'savings', plannedCents: 50_000 }),
+      ],
+    });
+    const summary = computeBudgetSummary({
+      budget,
+      period: periodContaining(budget, TODAY),
+      transactions: [
+        makeTransaction({ type: 'income', categoryId: 'cat_salary', amountCents: 190_000 }),
+      ],
+      categories,
+      groups,
+      wallets,
+      today: TODAY,
+    });
+    expect(summary.groups.map((g) => g.groupId)).toEqual(['grp_food']);
+    expect(summary.income).toMatchObject([{ categoryId: 'cat_salary', spentCents: 190_000 }]);
+    expect(summary.savings).toMatchObject([{ categoryId: 'cat_savings', spentCents: 0 }]);
   });
 });

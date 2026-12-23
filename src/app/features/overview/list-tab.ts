@@ -9,7 +9,9 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { map } from 'rxjs';
 import { BudgetStore } from '../../core/state/budget-store';
 import { MoneyFormat } from '../../shared/ui/money.service';
 import { PeriodSelector } from '../../shared/ui/period-selector';
@@ -17,7 +19,7 @@ import { TransactionRow } from '../../shared/ui/transaction-row';
 import { Icon } from '../../shared/ui/icon';
 import { groupByDay } from '../../core/util/grouping.util';
 import { budgetExpenseCents } from '../../core/util/transaction-split.util';
-import { isFutureExpense } from '../../core/util/budget-calc.util';
+import { isFutureExpense, isOutsideBudget } from '../../core/util/budget-calc.util';
 import { relativeDayLabel } from '../../core/util/date.util';
 import { searchTransactions } from '../../core/util/transaction-search.util';
 import type { Transaction } from '../../core/models';
@@ -62,7 +64,7 @@ import type { Transaction } from '../../core/models';
         <app-period-selector
           class="min-w-0 flex-1"
           [label]="periodLabel()"
-          [caption]="periodTx().length + ' transactions'"
+          [caption]="visibleTx().length + ' transactions'"
           (step)="store.stepPeriod($event)"
         />
         <button
@@ -104,6 +106,28 @@ import type { Transaction } from '../../core/models';
       </section>
     } @else {
     <section class="rounded-[1.5rem] bg-raised p-4">
+      @if (outsideBudget()) {
+        <div class="flex items-center gap-3 rounded-[1.25rem] bg-sunken py-3 pr-2 pl-4">
+          <div class="min-w-0 flex-1">
+            <h2 class="text-[1rem] font-semibold text-ink">
+              Outside your budget: {{ money.summary(store.summary()?.otherExpensesCents ?? 0) }}
+            </h2>
+            <p class="mt-0.5 text-[0.82rem] leading-snug text-ink-muted">
+              These categories are not in your plan. Change a category here, or add it on the Plan
+              tab.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="flex size-11 shrink-0 items-center justify-center rounded-full text-ink-muted"
+            aria-label="Show all transactions"
+            title="Show all transactions"
+            (click)="showAll()"
+          >
+            <app-icon name="x" [size]="18" />
+          </button>
+        </div>
+      } @else {
       <div class="grid grid-cols-3 gap-2 rounded-[1.25rem] bg-sunken px-2 py-4 text-center">
         <div>
           <p
@@ -134,10 +158,11 @@ import type { Transaction } from '../../core/models';
           <p class="mt-0.5 text-[0.66rem] tracking-[0.14em] text-ink-muted uppercase">Balance</p>
         </div>
       </div>
+      }
 
       @if (days().length === 0) {
         <p class="py-10 text-center text-[0.95rem] text-ink-muted">
-          No transactions in this period yet.
+          {{ outsideBudget() ? 'Nothing outside your budget in this period.' : 'No transactions in this period yet.' }}
         </p>
       } @else {
         <div class="mt-5 flex flex-col gap-6">
@@ -176,6 +201,7 @@ export class ListTab {
   protected readonly store = inject(BudgetStore);
   protected readonly money = inject(MoneyFormat);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly injector = inject(Injector);
   private readonly searchInput = viewChild<ElementRef<HTMLInputElement>>('searchInput');
 
@@ -203,7 +229,21 @@ export class ListTab {
     return all.filter((t) => t.date >= period.start && t.date < period.end);
   });
 
-  protected readonly days = computed(() => groupByDay(this.periodTx()));
+  /** Set by the "Outside your budget" links, so it survives a trip to the editor. */
+  protected readonly outsideBudget = toSignal(
+    this.route.queryParamMap.pipe(map((params) => params.get('show') === 'outside-budget')),
+    { initialValue: false },
+  );
+
+  protected readonly visibleTx = computed(() => {
+    const budget = this.store.activeBudget();
+    if (!this.outsideBudget() || !budget) return this.periodTx();
+    const wallets = this.store.walletsById();
+    const today = this.store.today();
+    return this.periodTx().filter((t) => isOutsideBudget(t, budget, wallets, today));
+  });
+
+  protected readonly days = computed(() => groupByDay(this.visibleTx()));
 
   protected readonly incomeCents = computed(() =>
     this.periodTx()
@@ -228,6 +268,15 @@ export class ListTab {
   protected closeSearch(): void {
     this.searchOpen.set(false);
     this.query.set('');
+  }
+
+  protected showAll(): void {
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { show: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
   }
 
   protected label(date: string): string {

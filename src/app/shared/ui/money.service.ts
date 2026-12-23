@@ -1,5 +1,6 @@
 import { Injectable, computed, inject } from '@angular/core';
 import { BudgetStore } from '../../core/state/budget-store';
+import { planDisplayState } from '../../core/util/budget-calc.util';
 import { formatMoney, type MoneyFormatOptions } from '../../core/util/currency.util';
 
 const HEADLINE_COMPACT_FROM_CENTS = 10_000_000;
@@ -56,6 +57,24 @@ export class MoneyFormat {
 
   compact(cents: number): string {
     return formatMoney(cents, { ...this.options(), decimals: false, compact: true });
+  }
+
+  /** "$120 left", "$40 over", or the done label when within a dollar of the plan. */
+  planStatus(
+    status: { readonly plannedCents: number; readonly spentCents: number },
+    doneLabel = 'Paid ✓',
+  ): string {
+    const remainingCents = status.plannedCents - status.spentCents;
+    switch (planDisplayState(status)) {
+      case 'unset':
+        return 'No budget set';
+      case 'done':
+        return doneLabel;
+      case 'over':
+        return `${this.summary(-remainingCents)} over`;
+      case 'left':
+        return `${this.summary(remainingCents)} left`;
+    }
   }
 
   /** Amount with the sign convention used by transaction rows: −$61 and +$50. */

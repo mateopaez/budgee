@@ -10,8 +10,9 @@ import { TransactionRow } from '../../shared/ui/transaction-row';
 import { CategoryMark } from '../../shared/ui/category-mark';
 import { cumulativeSpend } from '../../core/util/grouping.util';
 import { budgetExpenseCents } from '../../core/util/transaction-split.util';
-import { isFutureExpense } from '../../core/util/budget-calc.util';
-import { leftToSpendLabel } from '../../core/util/budget-period.util';
+import { isFutureExpense, planDisplayState } from '../../core/util/budget-calc.util';
+import { calendarMonthName } from '../../core/util/budget-period.util';
+import { BudgetLeftCard } from '../../shared/ui/budget-left-card';
 import { addDays, addMonths, diffDays, dueInLabel, startOfMonth } from '../../core/util/date.util';
 import type { ProviderConnection, Transaction } from '../../core/models';
 import type { IconName } from '../../shared/ui/icon-set';
@@ -28,13 +29,14 @@ import type { IconName } from '../../shared/ui/icon-set';
     TransactionRow,
     CategoryMark,
     RouterLink,
+    BudgetLeftCard,
   ],
   host: { class: 'flex flex-col gap-4 pt-1' },
   template: `
     <!-- Spend so far, with the running total drawn from transactions. -->
     <section class="rounded-[1.5rem] bg-raised p-5">
       <h2 class="text-[0.72rem] font-semibold tracking-[0.16em] text-ink-muted uppercase">
-        Spent this {{ periodWord() }}
+        Spent {{ periodPhrase() }}
       </h2>
       <p
         class="mt-1 text-[2.4rem] leading-none font-bold [overflow-wrap:anywhere] text-ink"
@@ -65,43 +67,30 @@ import type { IconName } from '../../shared/ui/icon-set';
     <!-- Accounts -->
     <section class="rounded-[1.5rem] bg-raised p-5">
       <div class="flex items-center justify-between gap-3">
-        <h2 class="text-[1.15rem] font-semibold text-ink">Connected accounts</h2>
+        <h2 class="text-[1.15rem] font-semibold text-ink">Balances</h2>
         <a
-          routerLink="/bank-connections"
+          routerLink="/wallets"
           class="flex size-9 items-center justify-center rounded-full bg-sunken text-ink-muted"
-          aria-label="Manage bank connections"
+          aria-label="Manage wallets"
         >
           <app-icon name="gear" [size]="18" />
         </a>
       </div>
 
-      @if (accounts().length === 0) {
-        <p class="mt-3 text-[0.9rem] text-ink-muted">
-          No accounts connected. Wallet balances below are built from the transactions you record.
-        </p>
-        <ul class="mt-3 flex flex-col gap-2">
-          @for (wallet of wallets(); track wallet.id) {
-            <li class="flex items-baseline gap-2">
-              <span class="text-[0.95rem] text-ink">{{ wallet.name }}</span>
-              <span class="leader"></span>
-              <span class="text-[1rem] font-semibold text-ink">
-                {{ money.summary(balanceOf(wallet.id)) }}
-              </span>
-            </li>
-          }
-        </ul>
-      } @else {
-        <ul class="mt-4 flex flex-col gap-3">
-          @for (account of accounts(); track account.id) {
-            <li class="flex items-baseline gap-2">
-              <span class="truncate text-[0.95rem] text-ink">{{ account.name }}</span>
-              <span class="leader"></span>
-              <span class="text-[1rem] font-semibold text-ink">
-                {{ money.summary(account.balanceCents) }}
-              </span>
-            </li>
-          }
-        </ul>
+      <ul class="mt-4 flex flex-col gap-3">
+        @for (wallet of wallets(); track wallet.id) {
+          <li class="flex items-baseline gap-2">
+            <span class="truncate text-[0.95rem] text-ink">{{ wallet.name }}</span>
+            <span class="leader"></span>
+            <span class="text-[1rem] font-semibold text-ink">
+              {{ money.summary(balanceOf(wallet.id)) }}
+            </span>
+          </li>
+        } @empty {
+          <li class="text-[0.9rem] text-ink-muted">No wallets yet.</li>
+        }
+      </ul>
+      @if (accounts().length > 0) {
         <p class="mt-4 text-center text-[0.85rem] text-ink-muted">
           Last synced: {{ lastSynced() }}
         </p>
@@ -139,30 +128,13 @@ import type { IconName } from '../../shared/ui/icon-set';
     </section>
 
     <!-- Budget -->
-    @if (summary(); as s) {
-      <section class="rounded-[1.5rem] bg-raised p-5">
-        <h2 class="text-[1.15rem] font-semibold text-ink">Budget</h2>
-        <p class="mt-4 text-[0.72rem] font-semibold tracking-[0.16em] text-ink-muted uppercase">
-          {{ leftLabel() }}
-        </p>
-        <p
-          class="mt-1 text-[2.4rem] leading-none font-bold"
-          [style.color]="s.leftToSpendCents < 0 ? 'var(--color-negative)' : 'var(--color-ink)'"
-        >
-          {{ money.summary(s.leftToSpendCents) }}
-        </p>
-        <div class="mt-3 h-2 overflow-hidden rounded-full bg-sunken">
-          <div
-            class="h-full rounded-full"
-            [style.width.%]="usedPercent()"
-            [style.background]="s.leftToSpendCents < 0 ? 'var(--color-negative)' : 'var(--color-accent)'"
-          ></div>
-        </div>
-
-        @if (popularCategories().length > 0) {
-          <h3 class="mt-6 text-[0.72rem] font-semibold tracking-[0.16em] text-ink-muted uppercase">
+    @if (summary()) {
+      <app-budget-left-card />
+      @if (popularCategories().length > 0) {
+        <section class="rounded-[1.5rem] bg-raised p-5">
+          <h2 class="text-[0.72rem] font-semibold tracking-[0.16em] text-ink-muted uppercase">
             Popular categories
-          </h3>
+          </h2>
           <ul class="mt-4 grid grid-cols-3 gap-3">
             @for (item of popularCategories(); track item.categoryId) {
               <li class="flex flex-col items-center text-center">
@@ -170,7 +142,7 @@ import type { IconName } from '../../shared/ui/icon-set';
                   [icon]="item.icon"
                   [progress]="item.progress"
                   [color]="item.color"
-                  [over]="item.remainingCents < 0"
+                  [over]="item.over"
                   [size]="78"
                 />
                 <span class="mt-2 text-[0.68rem] tracking-wider text-ink-muted uppercase">
@@ -178,16 +150,15 @@ import type { IconName } from '../../shared/ui/icon-set';
                 </span>
                 <span
                   class="mt-0.5 text-[0.9rem] font-semibold"
-                  [style.color]="item.remainingCents < 0 ? 'var(--color-negative)' : 'var(--color-ink)'"
+                  [style.color]="item.over ? 'var(--color-negative)' : 'var(--color-ink)'"
                 >
-                  {{ money.summary(Math.abs(item.remainingCents)) }}
-                  {{ item.remainingCents < 0 ? 'over' : 'left' }}
+                  {{ item.amountLabel }}
                 </span>
               </li>
             }
           </ul>
-        }
-      </section>
+        </section>
+      }
     } @else {
       <section class="rounded-[1.5rem] bg-raised p-5 text-center">
         <h2 class="text-[1.15rem] font-semibold text-ink">No budget yet</h2>
@@ -264,21 +235,21 @@ export class OverviewTab {
   protected readonly store = inject(BudgetStore);
   protected readonly money = inject(MoneyFormat);
   private readonly router = inject(Router);
-  protected readonly Math = Math;
 
   protected readonly calendarOffset = signal(0);
 
   protected readonly summary = this.store.summary;
-  protected readonly wallets = this.store.wallets;
+  protected readonly wallets = computed(() => this.store.wallets().filter((w) => !w.archived));
   protected readonly accounts = this.store.linkedAccounts;
 
-  protected readonly leftLabel = computed(() =>
-    leftToSpendLabel(this.store.activeBudget()?.periodType),
-  );
   protected readonly periodLabel = computed(() => this.store.activePeriod()?.label ?? 'this month');
-  protected readonly periodWord = computed(() => {
-    const type = this.store.activeBudget()?.periodType ?? 'monthly';
-    return type === 'monthly' ? 'month' : 'period';
+  /** "in September" when the period is a calendar month, since it may not be this month. */
+  protected readonly periodPhrase = computed(() => {
+    const budget = this.store.activeBudget();
+    const period = this.store.activePeriod();
+    if (!budget || !period) return 'this month';
+    const month = calendarMonthName(budget, period);
+    return month ? `in ${month}` : period.label;
   });
 
   private readonly windowRange = computed(() => {
@@ -328,12 +299,6 @@ export class OverviewTab {
     connectionSyncLabel(connectionForAccounts(this.store.connections(), this.accounts())),
   );
 
-  protected readonly usedPercent = computed(() => {
-    const s = this.summary();
-    if (!s || s.plannedExpenseCents <= 0) return 0;
-    return Math.min(100, Math.round((s.spentOnPlannedCents / s.plannedExpenseCents) * 100));
-  });
-
   protected readonly popularCategories = computed(() => {
     const s = this.summary();
     if (!s) return [];
@@ -351,7 +316,8 @@ export class OverviewTab {
           icon: (category?.icon ?? 'box') as IconName,
           color: category?.color ?? 'var(--color-cat-misc)',
           progress: c.progress,
-          remainingCents: c.remainingCents,
+          over: planDisplayState(c) === 'over',
+          amountLabel: this.money.planStatus(c),
         };
       });
   });

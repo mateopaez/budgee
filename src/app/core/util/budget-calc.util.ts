@@ -1,10 +1,10 @@
-import type { Budget, BudgetPeriod } from '../models/budget.model';
+import type { Budget, BudgetCategoryPlan, BudgetPeriod } from '../models/budget.model';
 import type { Category, CategoryGroup } from '../models/category.model';
 import type { Cents } from '../models/money.model';
 import type { Transaction } from '../models/transaction.model';
 import type { Wallet } from '../models/wallet.model';
 import { isWithin, type IsoDate } from './date.util';
-import { remainingDaysInPeriod } from './budget-period.util';
+import { calendarMonthName, remainingDaysInPeriod } from './budget-period.util';
 import { budgetExpenseAllocations, budgetExpenseCents } from './transaction-split.util';
 
 /**
@@ -87,7 +87,12 @@ export interface BudgetSummary {
   readonly leftToSpendCents: Cents;
   readonly dailyBudgetCents: Cents;
   readonly remainingDays: number;
+  /** Expense plans only. Income and savings are listed separately below. */
   readonly groups: readonly GroupStatus[];
+  /** Income plans; `spentCents` is the amount received. */
+  readonly income: readonly CategoryStatus[];
+  /** Savings plans; `spentCents` is the amount moved into savings. */
+  readonly savings: readonly CategoryStatus[];
   readonly breakdown: BudgetBreakdown;
   readonly projection: BudgetProjection;
 }
@@ -148,6 +153,16 @@ export function expenseSpendByCategory(
   return map;
 }
 
+/** Income received, keyed by category. */
+export function incomeByCategory(transactions: readonly Transaction[]): Map<string, Cents> {
+  const map = new Map<string, Cents>();
+  for (const tx of transactions) {
+    if (tx.type !== 'income') continue;
+    map.set(tx.categoryId, (map.get(tx.categoryId) ?? 0) + tx.amountCents);
+  }
+  return map;
+}
+
 /** Money moved into savings wallets, keyed by the transfer's category. */
 export function savingsByCategory(
   transactions: readonly Transaction[],
@@ -168,6 +183,67 @@ export function categoryStatus(plannedCents: Cents, spentCents: Cents): Category
   const state: BudgetState = remainingCents > 0 ? 'under' : remainingCents === 0 ? 'exact' : 'over';
   const progress = plannedCents > 0 ? Math.min(1, Math.max(0, spentCents / plannedCents)) : spentCents > 0 ? 1 : 0;
   return { categoryId: '', plannedCents, spentCents, remainingCents, progress, state };
+}
+
+/** Differences smaller than this are treated as on plan, so a label never reads "$0 over". */
+const ON_PLAN_TOLERANCE_CENTS = 100;
+
+export type PlanDisplayState = 'unset' | 'left' | 'done' | 'over';
+
+/** How a planned amount should be described to the user. */
+export function planDisplayState(
+  status: Pick<CategoryStatus, 'plannedCents' | 'spentCents'>,
+): PlanDisplayState {
+  const { plannedCents, spentCents } = status;
+  if (plannedCents === 0 && spentCents === 0) return 'unset';
+  const remainingCents = plannedCents - spentCents;
+  if (spentCents > 0 && Math.abs(remainingCents) < ON_PLAN_TOLERANCE_CENTS) return 'done';
+  return remainingCents < 0 ? 'over' : 'left';
+}
+
+export interface BudgetLeftHeadline {
+  /** "Left in September's budget" or "Over September's budget". */
+  readonly label: string;
+  /** Always a positive magnitude; `over` carries the direction. */
+  readonly amountCents: Cents;
+  readonly over: boolean;
+}
+
+/**
+ * The one name for "planned budget minus spent", used everywhere that figure
+ * appears. It names the period because the user can step to another one.
+ */
+export function budgetLeftHeadline(
+  budget: Budget,
+  summary: Pick<BudgetSummary, 'period' | 'leftToSpendCents'>,
+): BudgetLeftHeadline {
+  const left = summary.leftToSpendCents;
+  const over = left <= -ON_PLAN_TOLERANCE_CENTS;
+  const month = calendarMonthName(budget, summary.period);
+  const name = month ? `${month}'s budget` : `this budget (${summary.period.label})`;
+  return {
+    label: over ? `Over ${name}` : `Left in ${name}`,
+    amountCents: over ? -left : Math.max(0, left),
+    over,
+  };
+}
+
+/**
+ * True when some of this transaction is spending in a category with no plan.
+ * These are the transactions behind `otherExpensesCents`.
+ */
+export function isOutsideBudget(
+  tx: Transaction,
+  budget: Budget,
+  walletsById: ReadonlyMap<string, Wallet>,
+  today: IsoDate,
+): boolean {
+  if (!budget.includeAllTransactions) return false;
+  if (!isBudgetIncluded(tx, budget, walletsById) || isFutureExpense(tx, today)) return false;
+  const planned = new Set(
+    budget.plans.filter((p) => p.kind === 'expense').map((p) => p.categoryId),
+  );
+  return budgetExpenseAllocations(tx).some((line) => !planned.has(line.categoryId));
 }
 
 export interface BudgetSummaryInput {
@@ -231,8 +307,19 @@ export function computeBudgetSummary(input: BudgetSummaryInput): BudgetSummary {
     groups,
     categoriesById,
     spendByCategory,
-    savingsSpend,
   });
+
+  const receivedByCategory = incomeByCategory(included);
+  const statusesFor = (
+    plans: readonly BudgetCategoryPlan[],
+    actual: ReadonlyMap<string, Cents>,
+  ): CategoryStatus[] =>
+    plans
+      .filter((p) => categoriesById.has(p.categoryId))
+      .map((p) => ({
+        ...categoryStatus(p.plannedCents, actual.get(p.categoryId) ?? 0),
+        categoryId: p.categoryId,
+      }));
 
   const fixedPlans = expensePlans.filter((p) => p.expenseKind === 'fixed');
   const variablePlans = expensePlans.filter((p) => p.expenseKind === 'variable');
@@ -263,6 +350,8 @@ export function computeBudgetSummary(input: BudgetSummaryInput): BudgetSummary {
     dailyBudgetCents,
     remainingDays,
     groups: groupStatuses,
+    income: statusesFor(incomePlans, receivedByCategory),
+    savings: statusesFor(savingsPlans, savingsSpend),
     breakdown,
     projection: projectPeriod(breakdown),
   };
@@ -300,22 +389,17 @@ interface GroupStatusInput {
   readonly groups: readonly CategoryGroup[];
   readonly categoriesById: ReadonlyMap<string, Category>;
   readonly spendByCategory: ReadonlyMap<string, Cents>;
-  readonly savingsSpend: ReadonlyMap<string, Cents>;
 }
 
 function buildGroupStatuses(input: GroupStatusInput): GroupStatus[] {
-  const { budget, groups, categoriesById, spendByCategory, savingsSpend } = input;
+  const { budget, groups, categoriesById, spendByCategory } = input;
   const byGroup = new Map<string, CategoryStatus[]>();
 
   for (const plan of budget.plans) {
+    if (plan.kind !== 'expense') continue;
     const category = categoriesById.get(plan.categoryId);
     if (!category) continue;
-    const spentCents =
-      plan.kind === 'savings'
-        ? (savingsSpend.get(plan.categoryId) ?? 0)
-        : plan.kind === 'income'
-          ? 0
-          : (spendByCategory.get(plan.categoryId) ?? 0);
+    const spentCents = spendByCategory.get(plan.categoryId) ?? 0;
     const status: CategoryStatus = {
       ...categoryStatus(plan.plannedCents, spentCents),
       categoryId: plan.categoryId,

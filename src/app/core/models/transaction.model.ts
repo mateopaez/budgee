@@ -46,6 +46,7 @@ export interface Transaction {
   readonly toWalletId: string | null;
   /** Excluded transactions never affect budget or summary totals. */
   readonly excludedFromBudget: boolean;
+  /** No longer editable. Kept so older transactions keep their stored value. */
   readonly recurrence: RecurrenceRule;
   /** Imported rows can arrive without a confident category. */
   readonly needsReview: boolean;
@@ -72,6 +73,5 @@ export interface TransactionDraft {
   readonly fromWalletId: string | null;
   readonly toWalletId: string | null;
   readonly excludedFromBudget: boolean;
-  readonly recurrence: RecurrenceRule;
   readonly splits?: readonly TransactionSplit[];
 }
