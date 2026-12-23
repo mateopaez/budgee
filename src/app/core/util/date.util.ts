@@ -42,9 +42,8 @@ export function addMonths(date: IsoDate, months: number): IsoDate {
 }
 
 export function addYears(date: IsoDate, years: number): IsoDate {
-  const d = parseIsoDate(date);
-  d.setFullYear(d.getFullYear() + years);
-  return toIsoDate(d);
+  // Going through months clamps Feb 29 to Feb 28 instead of spilling into March.
+  return addMonths(date, years * 12);
 }
 
 export function daysInMonth(year: number, monthIndex: number): number {

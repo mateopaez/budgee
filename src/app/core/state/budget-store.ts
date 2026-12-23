@@ -1,4 +1,5 @@
-import { Injectable, computed, inject, signal } from '@angular/core';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { DestroyRef, Injectable, PLATFORM_ID, computed, inject, signal } from '@angular/core';
 import type {
   Budget,
   Category,
@@ -21,11 +22,14 @@ import { createId } from '../util/id.util';
 import { toIsoDate, type IsoDate } from '../util/date.util';
 import { periodContaining, shiftPeriod } from '../util/budget-period.util';
 import { computeBudgetSummary, type BudgetSummary } from '../util/budget-calc.util';
-import { monthlyEquivalent } from '../util/recurring.util';
+import { currentDueDate, dueDateToStore, monthlyEquivalent } from '../util/recurring.util';
 import { computeWalletBalances } from '../util/wallet-balance.util';
 import { hasSplits } from '../util/transaction-split.util';
 import { walletIdsForImport } from '../plaid/map-plaid-transaction';
 import type { StatementRow } from '../util/statement-import.util';
+
+/** How often to check whether the calendar date has changed. */
+const DATE_CHECK_MS = 60_000;
 
 export type StoreStatus = 'idle' | 'loading' | 'ready' | 'error' | 'seeding';
 
@@ -44,9 +48,14 @@ export class BudgetStore {
   private readonly statusSignal = signal<StoreStatus>('idle');
   private readonly errorSignal = signal<string | null>(null);
   private readonly periodOffsetSignal = signal(0);
+  private readonly systemDateSignal = signal<IsoDate>(toIsoDate(new Date()));
   private stopListening: (() => void) | null = null;
   private activeUid: string | null = null;
   private stuckDemoModeCleared = false;
+
+  constructor() {
+    this.trackSystemDate();
+  }
 
   readonly workspace = this.workspaceSignal.asReadonly();
   readonly status = this.statusSignal.asReadonly();
@@ -87,7 +96,7 @@ export class BudgetStore {
    * Outside demo mode the real calendar date is used.
    */
   readonly today = computed<IsoDate>(() =>
-    this.demoMode() ? DEMO_TODAY : toIsoDate(new Date()),
+    this.demoMode() ? DEMO_TODAY : this.systemDateSignal(),
   );
 
   readonly activeBudget = computed<Budget | null>(() => {
@@ -130,9 +139,14 @@ export class BudgetStore {
     });
   });
 
-  readonly recurringPayments = computed<readonly RecurringPayment[]>(
-    () => this.workspaceSignal()?.recurringPayments ?? [],
-  );
+  /** Bills with `nextDueOn` rolled forward to the current occurrence. */
+  readonly recurringPayments = computed<readonly RecurringPayment[]>(() => {
+    const today = this.today();
+    return (this.workspaceSignal()?.recurringPayments ?? []).map((payment) => ({
+      ...payment,
+      nextDueOn: currentDueDate(payment, today),
+    }));
+  });
 
   readonly needsReviewCount = computed(
     () => this.transactions().filter((t) => t.needsReview).length,
@@ -376,6 +390,19 @@ export class BudgetStore {
     }
   }
 
+  /** Keeps "today" correct when the app stays open, or is resumed, past midnight. */
+  private trackSystemDate(): void {
+    if (!isPlatformBrowser(inject(PLATFORM_ID))) return;
+    const document = inject(DOCUMENT);
+    const refresh = () => this.systemDateSignal.set(toIsoDate(new Date()));
+    const timer = setInterval(refresh, DATE_CHECK_MS);
+    document.addEventListener('visibilitychange', refresh);
+    inject(DestroyRef).onDestroy(() => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    });
+  }
+
   addRecurringPayment(draft: RecurringPaymentDraft): RecurringPayment {
     const now = new Date().toISOString();
     const payment: RecurringPayment = {
@@ -403,6 +430,7 @@ export class BudgetStore {
         updated = {
           ...payment,
           ...draft,
+          nextDueOn: dueDateToStore(payment, draft, this.today()),
           monthlyCents: monthlyEquivalent(draft.amountCents, draft.cadence),
           updatedAt: new Date().toISOString(),
         };

@@ -1,6 +1,7 @@
 import {
   addDays,
   addMonths,
+  addYears,
   diffDays,
   isWithin,
   monthLabel,
@@ -18,6 +19,11 @@ describe('date utilities', () => {
   it('clamps the day when adding months', () => {
     expect(addMonths('2026-01-31', 1)).toBe('2026-02-28');
     expect(addMonths('2026-09-15', 3)).toBe('2026-12-15');
+  });
+
+  it('clamps Feb 29 when adding years', () => {
+    expect(addYears('2028-02-29', 1)).toBe('2029-02-28');
+    expect(addYears('2028-02-29', 4)).toBe('2032-02-29');
   });
 
   it('counts whole days between dates', () => {

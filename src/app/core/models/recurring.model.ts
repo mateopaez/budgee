@@ -11,6 +11,10 @@ export interface RecurringPayment {
   readonly cadence: RecurringCadence;
   /** Normalised monthly cost, used for the yearly total. */
   readonly monthlyCents: Cents;
+  /**
+   * Stored as the date the user picked, which anchors the schedule. BudgetStore
+   * exposes it rolled forward to the current occurrence.
+   */
   readonly nextDueOn: string;
   readonly createdAt: string;
   readonly updatedAt: string;

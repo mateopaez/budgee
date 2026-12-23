@@ -65,29 +65,71 @@ export function monthlyEquivalent(amountCents: Cents, cadence: RecurringCadence)
   }
 }
 
-export function advanceByCadence(date: IsoDate, cadence: RecurringCadence): IsoDate {
+/** The date `count` repeats after `date`. */
+export function advanceByCadence(date: IsoDate, cadence: RecurringCadence, count = 1): IsoDate {
   switch (cadence) {
     case 'weekly':
-      return addDays(date, 7);
+      return addDays(date, 7 * count);
     case 'biweekly':
-      return addDays(date, 14);
+      return addDays(date, 14 * count);
     case 'monthly':
-      return addMonths(date, 1);
+      return addMonths(date, count);
     case 'quarterly':
-      return addMonths(date, 3);
+      return addMonths(date, 3 * count);
     case 'yearly':
-      return addYears(date, 1);
+      return addYears(date, count);
   }
 }
 
-export function nextDueDate(lastChargedOn: IsoDate, cadence: RecurringCadence, today: IsoDate): IsoDate {
-  let next = advanceByCadence(lastChargedOn, cadence);
-  let guard = 0;
-  while (next < today && guard < 60) {
-    next = advanceByCadence(next, cadence);
-    guard += 1;
+/**
+ * First occurrence on or after `today`, starting `firstRepeat` repeats after `anchor`.
+ *
+ * Every occurrence is measured from the anchor, never from the previous one, so
+ * a bill due on the 31st goes Jan 31, Feb 28, Mar 31 rather than sticking at 28.
+ */
+function firstOccurrenceFrom(
+  anchor: IsoDate,
+  cadence: RecurringCadence,
+  today: IsoDate,
+  firstRepeat: number,
+): IsoDate {
+  let count = firstRepeat;
+  let due = advanceByCadence(anchor, cadence, count);
+  while (due < today) {
+    count += 1;
+    due = advanceByCadence(anchor, cadence, count);
   }
-  return next;
+  return due;
+}
+
+/** Next due date after a charge that has already happened. */
+export function nextDueDate(lastChargedOn: IsoDate, cadence: RecurringCadence, today: IsoDate): IsoDate {
+  return firstOccurrenceFrom(lastChargedOn, cadence, today, 1);
+}
+
+/** Current due date of a saved bill. It stays put through its due day, then moves on. */
+export function currentDueDate(
+  bill: Pick<RecurringPayment, 'nextDueOn' | 'cadence'>,
+  today: IsoDate,
+): IsoDate {
+  return firstOccurrenceFrom(bill.nextDueOn, bill.cadence, today, 0);
+}
+
+/**
+ * Date to store when a bill is edited.
+ *
+ * The editor shows the current due date, which may be shortened (Feb 28 for a
+ * bill due on the 31st). If the schedule was left alone, keep the original date
+ * so the bill still returns to the 31st.
+ */
+export function dueDateToStore(
+  saved: Pick<RecurringPayment, 'nextDueOn' | 'cadence'>,
+  edited: Pick<RecurringPayment, 'nextDueOn' | 'cadence'>,
+  today: IsoDate,
+): IsoDate {
+  const unchanged =
+    edited.cadence === saved.cadence && edited.nextDueOn === currentDueDate(saved, today);
+  return unchanged ? saved.nextDueOn : edited.nextDueOn;
 }
 
 /**
